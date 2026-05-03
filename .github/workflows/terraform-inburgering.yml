@@ -1,0 +1,122 @@
+name: Terraform · Railway Inburgering
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'terraform/inburgering/**'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'terraform/inburgering/**'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+
+env:
+  TF_DIR: terraform/inburgering
+  TF_VERSION: 1.7.5
+
+jobs:
+  # ── Plan (runs on PR) ────────────────────────────────────────────────────
+  plan:
+    name: Terraform Plan
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    environment: staging
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Init
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform init
+
+      - name: Terraform Validate
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform validate
+
+      - name: Terraform Plan
+        working-directory: ${{ env.TF_DIR }}
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          TF_VAR_mongo_url: ${{ secrets.MONGO_URL }}
+          TF_VAR_db_name: ${{ secrets.DB_NAME }}
+          TF_VAR_gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          TF_VAR_emergent_llm_key: ${{ secrets.EMERGENT_LLM_KEY }}
+        run: terraform plan -no-color
+
+  # ── Deploy Staging (on merge to main) ────────────────────────────────────
+  deploy-staging:
+    name: Deploy · Staging
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: staging
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Init
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform init
+
+      - name: Terraform Apply · Staging
+        working-directory: ${{ env.TF_DIR }}
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          TF_VAR_mongo_url: ${{ secrets.MONGO_URL }}
+          TF_VAR_db_name: ${{ secrets.DB_NAME }}
+          TF_VAR_gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          TF_VAR_emergent_llm_key: ${{ secrets.EMERGENT_LLM_KEY }}
+        run: terraform apply -auto-approve -target=railway_environment.staging -target=railway_variable.staging_secrets
+
+  # ── Deploy Production (manual trigger only) ──────────────────────────────
+  deploy-production:
+    name: Deploy · Production
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production'
+    environment: production
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Init
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform init
+
+      - name: Terraform Apply · Production
+        working-directory: ${{ env.TF_DIR }}
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          TF_VAR_mongo_url: ${{ secrets.MONGO_URL }}
+          TF_VAR_db_name: ${{ secrets.DB_NAME }}
+          TF_VAR_gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          TF_VAR_emergent_llm_key: ${{ secrets.EMERGENT_LLM_KEY }}
+        run: terraform apply -auto-approve
